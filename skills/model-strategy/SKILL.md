@@ -1,153 +1,106 @@
 ---
 name: model-strategy
-description: Model selection strategy for Python/Bash/Go coding across Claude Code and OpenCode. Covers capability/cost/quota, privacy, and phase-aware escalation.
-license: MIT
-compatibility: opencode, claude-code
+description: Model selection strategy for Python/Bash/Go coding across Claude Code and OpenCode, covering capability, cost, quota, privacy, and phase-aware escalation. Use when the user asks which model to run, mentions switching models, hits a quota or rate limit, is deciding whether to work in Claude Code or OpenCode, or is about to send private code to a third-party model.
 metadata:
   author: FlavioAmurrioCS
-  tags: models, strategy, open-code, claude-code, coding
+  license: MIT
+  compatibility: opencode, claude-code
+  tags: [models, strategy, opencode, claude-code, coding]
 ---
 
 # Model Strategy
 
-Cross-tool model selection for Python, Bash, and Go development. Works in both **OpenCode** and **Claude Code**.
+Cross-tool model selection for Python, Bash, and Go development.
 
-## Core Principles
+## What this skill can and cannot do
 
-1. **Claude Code first for research/architecture** — best for unfamiliar codebases, design decisions, planning
-2. **OpenCode Go for volume implementation** — cheap, capable models for daily coding
-3. **Escalate only when stuck** — don't start with expensive models
-4. **Privacy matters** — never put secrets/private IP in free/training endpoints
-5. **Switch cost is the next message** — model switch is free; the next request re-pays full context at new model's rates
+**You cannot switch your own model.** In both Claude Code and OpenCode the
+active model is the user's choice, changed by *them* via `/model` (Claude Code)
+or `/models` (OpenCode). Never claim to have switched, and never attempt it.
 
-## Quick Reference
+When this skill applies, you either:
 
-| Phase | Tool | Model | Why |
-|---|---|---|---|
-| Research / new project | **Claude Code CLI** | Sonnet 4.6 / Opus 4.6 | Best reasoning, long context |
-| Medium design in OpenCode | OpenCode | `github-copilot/claude-sonnet-4.6` | Claude quality without leaving OC |
-| Implement (default) | OpenCode | `opencode-go/glm-5.3-flash` | Strong (IQ ~57), ~8k req/mo on Go |
-| Implement (alt) | OpenCode | `opencode-go/deepseek-v4-flash` | Fast, 37k req/mo, great for Python/Go |
-| Code-heavy Go/Python | OpenCode | `opencode-go/kimi-k2.7-code` or `deepseek-v4-pro` | Code-specialized |
-| Boss fight (stuck) | OpenCode | `opencode-go/grok-4.6` or `kimi-k3` | Top capability (~60 IQ), quota-expensive |
-| Stuck → back to research | **Claude Code CLI** | Sonnet/Opus | Best for "I don't understand this" |
-| Titles/summaries | OpenCode | `opencode-go/gpt-5.6-luna` (small_model) | Cheap, high volume, don't burn Sonnet |
+- **Recommend** a model or tool to the user, in one line, with the reason — then
+  continue the current task on the current model unless they act on it; or
+- **Choose `model:`** for a subagent you are spawning (this you *can* control); or
+- **Advise which tool** to run the next phase in.
 
-## Phase Playbook
+If the recommendation is marginal, don't interrupt the task to make it.
 
-### 1. New Project / Research / Architecture
-```
-→ Use Claude Code CLI (not OpenCode)
-→ Explore, plan, write DESIGN.md / notes
-→ End with: "Write .handoff/current.md for OpenCode handoff"
-→ See session-handoff skill for format
-```
+## Decision procedure
 
-### 2. Implement (steady state)
-```
-→ opencode (fresh session via /new)
-→ Read .handoff/current.md
-→ Default model: opencode-go/glm-5.3-flash
-→ If wrong 2x: escalate to deepseek-v4-pro or kimi-k2.7-code
-```
+1. **Privacy gate — apply first, it overrides everything below.**
+   Does the work touch secrets, `.env`, credentials, private IP, or a
+   closed-source repo? If yes, restrict to ZDR models or Claude Code, and drop
+   every free/contributor endpoint from consideration. See Privacy rules.
 
-### 3. Hit Quota / Stuck
-```
-Go 5h/week cap hit:
-  → github-copilot/claude-sonnet-4.6 (Copilot quota separate)
-  → or github-copilot/gpt-5.4 / gemini-3.5-flash
-  → or opencode free models (nemotron-3-ultra-free) for non-sensitive
+2. **Identify the phase.**
 
-Hard problem still unsolved:
-  → opencode-go/grok-4.6 (few shots)
-  → or back to Claude Code with updated handoff
-```
+   | Phase | Run it in | Model |
+   |---|---|---|
+   | Research, architecture, unfamiliar codebase | **Claude Code** | Opus 5 / Sonnet 5 |
+   | Design work without leaving OpenCode | OpenCode | `github-copilot/claude-sonnet-4.6` |
+   | Implementation (default) | OpenCode | `opencode-go/glm-5.3-flash` |
+   | High-volume implementation | OpenCode | `opencode-go/deepseek-v4-flash` |
+   | Code-heavy Go/Python | OpenCode | `opencode-go/kimi-k2.7-code` or `deepseek-v4-pro` |
+   | Titles, summaries, commit messages | OpenCode | `opencode-go/gpt-5.6-luna` as `small_model` |
 
-## Model Details (OpenCode)
+3. **Start cheap.** Open a phase on its default, not on a boss-fight model.
 
-### Free Tier (`opencode/*`) — overflow only
-| Model | Capability | Privacy |
+4. **Escalate on evidence, not on vibes.** The trigger is **two consecutive
+   failed attempts at the same problem** — not "this feels hard."
+
+   - First escalation: `opencode-go/deepseek-v4-pro` or `kimi-k2.7-code`.
+   - Second: `opencode-go/grok-4.6` or `kimi-k3`, for a few shots only.
+   - Still stuck, or the problem is *"I don't understand this"* rather than
+     *"I can't write this"*: that is a research problem, not a capability
+     problem. Write a handoff and move to Claude Code.
+
+5. **Out of quota?** Go weekly cap hit → `github-copilot/*` (separate quota).
+   Copilot also exhausted → free `opencode/*` models, **non-sensitive work
+   only**, subject to step 1.
+
+## Privacy rules
+
+| Scenario | Use | Never |
 |---|---|---|
-| `nemotron-3-ultra-free` | ~38 IQ | **Trains/logs** — no secrets |
-| `nemotron-3.5-lightning-free` | Lower, faster | Trains/logs |
-| `mimo-v2.5-free` | ~38 IQ | Trains/logs |
-| `big-pickle` / `ling-3.0-flash-fin-free` | Mid | Trains/logs |
-| `muse-spark-1.2-contributor-free` | Higher | **Trains Meta** — avoid |
+| Public OSS | Any Go, Copilot, or free model | — |
+| Private repo, no secrets | `opencode-go/*` ZDR models | Free/contributor training models |
+| Secrets, `.env`, private IP | `opencode-go/*` ZDR, or Claude Code | Free, contributor, any logging model |
+| Team / corporate | ZDR + check company policy | Free endpoints |
 
-> **Rule:** Never use free/contributor models for private repos, secrets, unreleased IP.
+Always write the full provider prefix when naming a model. `opencode/mimo-v2.5-free`
+trains on input; `opencode-go/mimo-v2.5` is zero-retention. The bare name
+`mimo-v2.5` is ambiguous and unsafe to act on.
 
-### Go Subscription (`opencode-go/*`) — $10/mo, soft caps
-**Daily drivers (recommended):**
-| Model | IQ | Req/mo* | Role |
-|---|---|---|---|
-| `glm-5.3-flash` | 57 | ~7,900 | **Default** — best balance |
-| `deepseek-v4-flash` | 52 | ~37,800 | High volume alt |
-| `kimi-k2.7-code` | 43 | ~6,750 | Code-specialized |
-| `minimax-m3` | 45 | ~16,000 | Solid mid-tier |
-| `gpt-5.6-luna` | 52 | ~10,250 | Cheap GPT-class, good small_model |
+Full ZDR and training-risk lists: `references/opencode-models.md`.
 
-**Boss fight only (expensive quota):**
-| Model | IQ | Req/mo* | Role |
-|---|---|---|---|
-| `grok-4.6` | 60–61 | ~845 | Architecture, nasty bugs |
-| `kimi-k3` | 60 | ~490 | Hardest problems, 1M context |
-| `glm-5.3` | 60 | ~1,080 | Deep reasoning |
-| `qwen3.8-max` | 58 | ~810 | Strong coding |
-| `deepseek-v4-pro` | 53 | ~5,200 | Strong coding, better quota than above |
-
-*Estimated monthly requests on Go $60/mo included quota at typical agent token patterns.
-
-### GitHub Copilot (separate subscription)
-| Model | Role |
-|---|---|
-| `claude-sonnet-4.6` | Best all-rounder on Copilot |
-| `gpt-5.4` | Strong general |
-| `gpt-5.3-codex` | Code-focused |
-| `gemini-3.1-pro-preview` | Long context / multimodal |
-| `gemini-3.5-flash` / `claude-haiku-4.5` / `gpt-5.4-mini` | Fast, quota-friendly |
-
-## Switching Cost
+## Switching cost
 
 | Action | Cost |
 |---|---|
-| `/models` pick new model | $0 |
-| Next message on new model | **Full context re-sent at new model's input price** |
-| Cache | Usually resets per model/provider |
+| Picking a new model in the model picker | $0 |
+| The next message on that model | **Full context re-sent at the new model's input price** |
+| Prompt cache | Usually resets per model/provider |
 
-**Practical:** Switch freely for small next prompts; avoid hopping deep in a fat thread unless the upgrade justifies re-paying context. Prefer `/compact` or `/new` + handoff before switching.
+So: switching is cheap early in a thread and expensive deep in a fat one.
+Before a switch mid-thread, prefer `/compact`, or write a handoff and start a
+fresh session — see the `session-handoff` skill.
 
-## Privacy Rules
+## Model catalog
 
-| Scenario | Models to Use | Avoid |
-|---|---|---|
-| Public OSS | Any Go + Copilot + free OK | — |
-| Private repo, no secrets | Go ZDR models (most Go models) | Free/contributor training models |
-| Secrets, .env, private IP | Go ZDR or **Claude Code CLI** | Free, contributor, any model that logs |
-| Team/corporate | Go ZDR + check policy | Free endpoints |
+Names, capability scores, quota estimates, and retention policy live in
+`references/opencode-models.md`. Read it when the user needs a specific model
+name or a quota number — it carries a "last verified" date, and two values in
+it are flagged as unconfirmed.
 
-**Go ZDR (Zero Data Retention) models:** `glm-5.3`, `glm-5.3-flash`, `glm-5.2`, `glm-5.1`, `kimi-k3`, `kimi-k2.7-code`, `kimi-k2.6`, `longcat-2.0`, `mimo-v2.5`, `mimo-v2.5-pro`, `qwen3.8-max`, `qwen3.8-flash`, `qwen3.7-max`, `qwen3.7-plus`, `qwen3.6-plus`, `deepseek-v4-pro`, `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`, `hy4-preview`, `hy3`, `minimax-m3`, `minimax-m2.7`, `minimax-m2.5` — all 0-day retention per Go docs.
+## Out of scope
 
-**Non-ZDR on Go:** `grok-4.6` (30d), `gpt-5.6-luna` (30d), `muse-spark-1.2-contributor` (trains Meta).
-
-## OpenCode Config Defaults
-
-Add to `~/.config/opencode/opencode.jsonc`:
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "model": "opencode-go/glm-5.3-flash",
-  "small_model": "opencode-go/gpt-5.6-luna"
-}
-```
-Optional: blacklist risky free models from picker.
-
-## What This Skill Does NOT Cover
-
-- OpenCode config wiring (live in `opencode.jsonc`)
-- Session transfer mechanics (see `session-handoff` skill)
+- OpenCode config wiring — lives in `~/.config/opencode/opencode.jsonc`
+- Session transfer mechanics — see the `session-handoff` skill
 - Zen pay-as-you-go setup
-- Claude Pro/Max OAuth hacks (Anthropic blocks these; ToS/ban risk)
+- Claude Pro/Max OAuth workarounds — against Anthropic ToS, ban risk
 
-## Related Skills
+## Related skills
 
 - `session-handoff` — context transfer between tools

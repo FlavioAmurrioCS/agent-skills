@@ -1,237 +1,175 @@
 ---
 name: session-handoff
-description: Cross-tool session handoff for Claude Code and OpenCode. Save structured context (1-3k tokens) instead of replaying full transcripts. Supports save/resume/status modes.
-license: MIT
-compatibility: opencode, claude-code
+description: Cross-tool session handoff between Claude Code and OpenCode. Saves structured context (1-3k tokens) to .handoff/current.md instead of replaying a full transcript, and resumes from it in a fresh session. Use when the user says "save handoff", "resume from handoff", "handoff to opencode/claude", "handoff status", when finishing a phase (research to implement, implement to review), or when switching tools mid-task.
 metadata:
   author: FlavioAmurrioCS
-  tags: handoff, context, session, claude-code, open-code
+  license: MIT
+  compatibility: opencode, claude-code
+  tags: [handoff, context, session, claude-code, opencode]
 ---
 
 # Session Handoff
 
-Structured context transfer between **Claude Code** and **OpenCode**. Writes a small Markdown file (`.handoff/current.md`) capturing the minimum state to continue — no full transcript replay.
+Structured context transfer between **Claude Code** and **OpenCode**. Writes a
+small Markdown file capturing the minimum state needed to continue — no
+transcript replay.
 
-## Why Handoff, Not Transcript
-
-| Full Transcript | Handoff |
+| Full transcript | Handoff |
 |---|---|
 | 50k–200k+ tokens | 1–3k tokens |
-| Tool spam, dead ends | Decisions + next actions only |
-| Confuses new agent | Clear contract |
-| Costs $ on next request | Negligible cost |
-| Privacy risk (secrets in logs) | You control content |
+| Tool spam, dead ends | Decisions and next actions only |
+| Costs a full context re-send | Negligible |
+| Secrets buried in logs | You control the content |
 
-## Canonical Path
-
-```
-.handoff/current.md
-```
-
-- Project-local (not global) — each repo has its own
-- Optional: add to `.gitignore` if private; or commit for multi-machine via git
-- Override with `HANDOFF_DIR` env var if needed
-
-## Handoff Template
-
-```markdown
-# Handoff — <short title>
-
-- From: opencode | claude-code
-- Date: YYYY-MM-DD HH:MM
-- Branch: <git branch>
-- Repo: <repo root or name>
-
-## Goal
-What success looks like (1–3 sentences).
-
-## Done
-- Item 1
-- Item 2
-
-## In Progress
-- Item 1
-- Uncommitted: yes/no — summarize `git status` / key diffs
-
-## Decisions (and why)
-- Decision — rationale
-
-## Failed Approaches (do not retry)
-- What failed — why
-
-## Next Actions (ordered, concrete)
-1. file:line or exact command
-2. ...
-
-## Key Files
-- path — why it matters
-
-## Open Questions / Blockers
-- ...
-
-## Out of Scope
-- ...
-```
-
-See `templates/current.md` for a blank copy.
-
-## Modes
-
-| Mode | Trigger | Behavior |
-|---|---|---|
-| `save` / `to-opencode` / `to-claude` | "save handoff", "handoff to opencode", "handoff to claude", end of research phase | Write/update `.handoff/current.md` from session state + `git status` |
-| `resume` | "resume handoff", "continue from handoff", new session after handoff | Read handoff, verify branch/files match, continue **only Next Actions** |
-| `status` | "handoff status", "show handoff" | Summarize current handoff without writing |
-
-## Workflows
-
-### Claude Code → OpenCode (Research → Implement)
-
-**In Claude Code:**
-```
-# After planning/architecture
-> "Write a handoff for OpenCode"
-# or explicitly:
-> /handoff-revive:save   (if plugin installed)
-> "Save handoff to .handoff/current.md"
-```
-
-**Then:**
-```
-# Leave Claude Code
-# In terminal:
-opencode
-# In OpenCode TUI:
-> /new
-> "Read .handoff/current.md and implement Next actions. Don't redo Done. Verify git status first."
-```
-
-### OpenCode → Claude Code (Stuck / Hard Reasoning / Review)
-
-**In OpenCode:**
-```
-# Optional: /compact if session is huge
-> "Write .handoff/current.md for Claude Code handoff"
-# Or use /export to mine facts, then trim manually
-```
-
-**Then:**
-```
-# Leave OpenCode
-claude
-# In new Claude session (NOT --resume):
-> "Read .handoff/current.md and continue from Next actions. Prefer plan/review; don't re-litigate Done."
-```
-
-### Same Tool, Task Shift
-
-Either tool: prefer **handoff + new session** over compacting a 100k+ thread when the task fundamentally changes.
+## Path resolution
 
 ```
-> "Save handoff"  # writes .handoff/current.md
-> /new   (opencode)  OR  start new claude session
-> "Resume from handoff"
+${HANDOFF_DIR:-.handoff}/current.md
 ```
+
+Resolve `HANDOFF_DIR` from the environment; fall back to `.handoff` when it is
+unset or empty. Below, `$HD` means the resolved directory. It is project-local —
+each repo has its own. Suggest adding it to `.gitignore` if the content is
+private, or committing it to sync across machines.
+
+The schema is `templates/current.md` in this skill directory. Read it when
+saving; it is the single source of truth for the section list.
+
+## Mode: save
+
+Triggers: "save handoff", "handoff to opencode", "handoff to claude", end of a
+phase.
+
+1. Resolve `$HD`. Create it if missing.
+2. Gather real repo state — do not write these from memory:
+   ```bash
+   git branch --show-current
+   git status --short
+   git log --oneline -5
+   ```
+3. If `$HD/current.md` already exists, **archive before overwriting**:
+   ```bash
+   mkdir -p "$HD/archive"
+   mv "$HD/current.md" "$HD/archive/$(date +%Y-%m-%d-%H%M)-<slug>.md"
+   ```
+   `<slug>` comes from the old file's title. Never overwrite a handoff in place.
+4. Read `templates/current.md` and fill every section. Write `Date:` as
+   `YYYY-MM-DD HH:MM` from the real clock, and `Branch:`/`Repo:` from step 2.
+5. Keep it under ~3k tokens. If a section has nothing real in it, write "None" —
+   do not pad.
+6. **Strip secrets.** No tokens, keys, connection strings, or customer data.
+7. Populate "Failed Approaches" honestly — its whole purpose is stopping the
+   next session from retrying a dead end.
+8. Tell the user the path you wrote and the exact prompt to resume with.
+
+## Mode: resume
+
+Triggers: "resume handoff", "continue from handoff", first message of a session
+after a handoff.
+
+1. Read `$HD/current.md`.
+2. **Verify it still applies** before acting on it:
+   - Compare `Branch:` against `git branch --show-current`.
+   - Compare `Date:` against today.
+   - Confirm the paths under "Key Files" still exist.
+3. If the branch differs, the handoff is more than ~7 days old, or key files are
+   gone: **say so and ask before proceeding.** A stale handoff sends you
+   confidently in the wrong direction — this check is the point of the mode.
+4. Execute **Next Actions only**, in order. Do not redo "Done". Do not
+   re-litigate "Decisions". Do not retry anything under "Failed Approaches".
+5. Treat "Out of Scope" as binding.
+
+## Mode: status
+
+Triggers: "handoff status", "show handoff".
+
+Read `$HD/current.md`, report title, date, branch, and the pending Next Actions.
+Run the staleness checks from resume step 2 and report them. **Write nothing.**
 
 ## Rules
 
-1. **Never paste full transcripts** — export only to mine forgotten decisions, then delete
-2. **Handoff at milestones**, not every 5 minutes
-3. **Before save:** include `git status` summary + key diffs
-4. **On resume:** first step = verify repo matches handoff (branch, files exist)
-5. **No secrets** in handoff — strip tokens, keys, private data
-6. **Don't stuff WIP into AGENTS.md/CLAUDE.md** — pollutes every future session
-7. **Phase change = handoff** — research→implement, implement→review, etc.
+1. Never paste a full transcript into a handoff.
+2. Handoff at milestones, not every few minutes.
+3. Phase change is a handoff point: research → implement → review.
+4. Never put work-in-progress into `AGENTS.md` or `CLAUDE.md` — that pollutes
+   every future session in the repo. Handoffs are transient; those files are not.
+5. When a task changes fundamentally, prefer handoff + fresh session over
+   compacting a 100k+ thread.
 
-## OpenCode Integration
+## Workflows
 
-### TUI Commands (manual, no plugin needed)
-```
-/export          # opens in editor → trim into .handoff/current.md
-/new             # fresh session after handoff
-/compact         # alternative within same session
-```
+**Claude Code → OpenCode** (research → implement). In Claude Code, after
+planning: *"Save handoff for OpenCode."* Then:
 
-### CLI Export (for scripting)
-```
-opencode export [sessionID] --sanitize
-# Output JSON → extract what you need → write .handoff/current.md
+```bash
+opencode
 ```
 
-### skill tool
-```
-# Load this skill, then:
-skill({ name: "session-handoff" })
-# Follow mode prompts
-```
+In the TUI: `/new`, then *"Read .handoff/current.md and implement the Next
+Actions. Verify git status first. Don't redo Done."*
 
-## Claude Code Integration
+**OpenCode → Claude Code** (stuck, or need review). In OpenCode:
+*"Save handoff for Claude Code."* Then:
 
-### Native (no plugin)
-```
-# In conversation:
-"Write .handoff/current.md for handoff"
-# Reads template, fills from context + git
-
-# In new session:
-"Read .handoff/current.md and continue"
+```bash
+claude
 ```
 
-### With handoff plugins (optional)
-Plugins like `sofumel/claude-handoff-revive`, `se4thvin/context-handoff`, `live9369/session-handoff-skill`, `willseltzer/claude-handoff` automate save/resume with slash commands. This skill uses the **same Markdown schema** so it's compatible.
+In a **new** session — not `--resume`: *"Read .handoff/current.md and continue
+from Next Actions."*
 
-### hooks (auto on SessionEnd/Start) — advanced
-Add to `.claude/settings.json`:
+**Same tool, task shift:** *"Save handoff"* → `/new` (OpenCode) or a new Claude
+Code session → *"Resume from handoff."*
+
+## OpenCode notes
+
+`/export` opens the session in an editor — useful for mining decisions you
+forgot, then trimming into the handoff. `opencode export [sessionID] --sanitize`
+does the same for scripting. `/compact` is the in-session alternative when you
+are not changing tools.
+
+## Claude Code notes
+
+No plugin is needed; ask for a save or resume in conversation.
+
+To be reminded of a pending handoff at session start, add a **command** hook to
+`.claude/settings.json`:
+
 ```json
 {
   "hooks": {
-    "SessionEnd": [{
-      "type": "prompt",
-      "prompt": "If session had meaningful progress, write .handoff/current.md using the handoff template. Include git status, decisions, next actions."
-    }],
-    "SessionStart": [{
-      "type": "prompt",
-      "prompt": "Check for .handoff/current.md. If exists and matches current branch: summarize and ask if user wants to resume from Next Actions."
-    }]
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f .handoff/current.md && echo 'Handoff present at .handoff/current.md — read it before starting.' || true"
+          }
+        ]
+      }
+    ]
   }
 }
 ```
 
-## Cross-Tool Compatibility
+Two constraints worth knowing, both of which rule out fully automating this:
 
-| Element | OpenCode | Claude Code |
-|---|---|---|
-| Handoff file | `.handoff/current.md` | `.handoff/current.md` (same) |
-| Schema | This skill's template | This skill's template |
-| Triggers | Manual or skill tool | Manual, plugin, or hooks |
-| Resume | `/new` + prompt | New session + prompt |
+- `"type": "prompt"` hooks are supported only on `Stop`, `SubagentStop`,
+  `UserPromptSubmit`, and `PreToolUse` — **not** on `SessionStart` or
+  `SessionEnd`. Those events take `"type": "command"` only.
+- A command hook runs a shell command; it cannot author a handoff, because
+  writing one requires reasoning over session state. **Saving is always an
+  explicit ask.** The hook above only surfaces that a handoff exists.
 
-**Same file, same schema = true cross-tool.**
+## What this skill does not do
 
-## What This Skill Does NOT Do
+- Auto-save on every tool call — too noisy
+- Cloud sync — local file only; use git for multi-machine
+- Resume mid-thread in the same session — use `/compact`
+- Import OpenCode's JSON export into Claude Code — different schemas
+- Redact secrets for you — step 6 of save is your responsibility
 
-- Auto-save on every tool call (too noisy)
-- Cloud sync (local file only; use git for multi-machine)
-- Resume mid-thread in same session (use `/compact` instead)
-- Import OpenCode JSON export into Claude (different schemas)
-- Handle secrets — you must strip them
+## Related skills
 
-## Related Skills
-
-- `model-strategy` — which model/tool for each phase
-
-## Quick Commands Cheatsheet
-
-```
-# Save (either tool)
-"Save handoff for opencode"
-"Save handoff for claude"
-"Write .handoff/current.md"
-
-# Resume (either tool)
-"Read .handoff/current.md and continue"
-"Resume from handoff"
-
-# Status
-"Show handoff status"
-```
+- `model-strategy` — which model and tool for each phase
