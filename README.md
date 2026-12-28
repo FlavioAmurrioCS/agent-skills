@@ -10,6 +10,7 @@ truth, shared across both tools via symlinks.
 | `model-strategy` | Which model and tool for each phase — privacy gate, cheap default, evidence-based escalation. Catalog data in `references/`. |
 | `session-handoff` | Cross-tool context transfer via `.handoff/current.md` — `save` / `resume` / `status`, with archiving of prior handoffs. |
 | `cli-wrapper` | Generate a typed Python wrapper for a flag-heavy CLI from its `--help` output — `TypedDict` + `NotRequired`, a spec table, and one shared renderer. |
+| `site-change` | Change a website and prove it with pictures — runs the project's own checks, looks at phone, tablet and desktop, and opens a plain-language pull request. |
 
 ## Install (per machine)
 
@@ -116,10 +117,14 @@ agent-skills/
     │   ├── SKILL.md
     │   └── references/
     │       └── opencode-models.md
-    └── session-handoff/
+    ├── session-handoff/
+    │   ├── SKILL.md
+    │   └── templates/
+    │       └── current.md
+    └── site-change/
         ├── SKILL.md
-        └── templates/
-            └── current.md
+        └── scripts/
+            └── record.mjs
 ```
 
 ## Conventions
