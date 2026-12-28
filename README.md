@@ -9,6 +9,7 @@ truth, shared across both tools via symlinks.
 |---|---|
 | `model-strategy` | Which model and tool for each phase — privacy gate, cheap default, evidence-based escalation. Catalog data in `references/`. |
 | `session-handoff` | Cross-tool context transfer via `.handoff/current.md` — `save` / `resume` / `status`, with archiving of prior handoffs. |
+| `cli-wrapper` | Generate a typed Python wrapper for a flag-heavy CLI from its `--help` output — `TypedDict` + `NotRequired`, a spec table, and one shared renderer. |
 | `site-change` | Change a website and prove it with pictures — runs the project's own checks, looks at phone, tablet and desktop, and opens a plain-language pull request. |
 
 ## Install (per machine)
@@ -92,6 +93,11 @@ its own model.
 "Handoff status"                   # read-only summary
 ```
 
+**CLI wrapper** — "wrap `docker run` in Python", "generate typed bindings for
+this command", or pointing at a captured `--help` dump. Emits a `TypedDict` plus a
+spec table; the renderer in `templates/_cliwrap.py` gets copied into the target
+project once and reused by every wrapper.
+
 ## Repo structure
 
 ```
@@ -99,6 +105,14 @@ agent-skills/
 ├── LICENSE
 ├── README.md
 └── skills/
+    ├── cli-wrapper/
+    │   ├── SKILL.md
+    │   ├── references/
+    │   │   ├── example-docker-run.md
+    │   │   └── flag-taxonomy.md
+    │   └── templates/
+    │       ├── _cliwrap.py
+    │       └── generate_pflag.py
     ├── model-strategy/
     │   ├── SKILL.md
     │   └── references/
