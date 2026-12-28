@@ -49,10 +49,14 @@ If either fails, as in a sandbox, do everything up to step 6 and finish with
 2. Look at the page **before** changing it, at all three widths. When the
    request is about something measurable, such as contrast or size, measure it
    now, so you can compare later.
-3. Start the dev server in the background and give the user its address, so they
-   can watch.
+3. Start the dev server in the background and **send the user its address now**,
+   in a message of its own, so they can watch. Do this even for a small change.
 
 ## 3. Change
+
+First find out **which pages share what you are about to change**. A size, color
+or spacing variable usually affects the whole site. Every page it touches is
+part of this change, even if the user named only one.
 
 Make the smallest change that does what was asked. Problems you notice on the
 way get mentioned or become an issue. They don't join this change.
@@ -70,9 +74,16 @@ A failing check is fixed or reported, never skipped.
 right: a change can meet every contrast rule and still look like a smudge.
 
 - Look at phone (390 px), tablet (768 px) and desktop (1280 px).
+- Check **every affected page** at 320 and 360 px too, unless a project check
+  already does. Nothing may scroll sideways or be cut off. Small phones are where
+  larger text or wider boxes break first.
 - Open what is normally closed: the menu, dialogs, and the form after sending.
-- Explain **every** view that the comparison lists as changed. If you can't say
-  why it changed, it is a bug. Fix it or raise it.
+- Go through **every** view that the comparison lists as changed, and write down
+  what is different in one line each. Compare the layout, not only the thing you
+  changed: columns that became rows, fields that no longer fill the width, text
+  that wraps, new gaps. You need this list for the pull request.
+- If you can't say why a view changed, or it looks worse, it is a bug. Fix it or
+  raise it.
 - If a view that should have changed is not listed, find out why.
 - When a picture disagrees with what you were about to claim, the picture is
   right.
@@ -106,6 +117,9 @@ and **Testing**. Write for the owner:
 - First sentence: what a visitor will notice.
 - A before and after table for the one to three views that matter most. The full
   report has the rest.
+- Side effects: every other change from your list in step 5, such as a form that
+  now has one column. Group views that changed in the same way. Never leave one
+  out because it seems minor.
 - What you tested, and plainly what you did not.
 - Leave any "what you checked yourself" line for the owner to fill in.
 
@@ -131,6 +145,13 @@ Wait for the checks. If the project publishes a preview for each pull request,
 open it and confirm that the change is there.
 
 **Never merge.** That is the owner's decision.
+
+### Review comments
+
+When the user asks you to address a review, read every comment. Check each claim
+yourself, since a reviewer can be wrong about the cause. Fix them in the same
+pull request, repeat steps 4 and 5, and update the description and pictures.
+Then reply to each comment with what you changed, or why you did not.
 
 ## 8. Tell the user
 
